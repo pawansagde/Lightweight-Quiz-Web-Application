@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Lightweight Quiz App</title>
+  <style>
+    :root{--bg:#ecf2fc;--card:#9ac2ff;--muted:#94a3b8;--accent:#06b6d4;--success:#10b981;--danger:#ef4444}
+    *{box-sizing:border-box}
+    body{font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial; margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(180deg,#071226 0%, #04121a 100%); color:#e6eef6}
+    .wrap{width:100%;max-width:920px;padding:22px}
+    header{display:flex;align-items:center;gap:18px;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    .card{background:rgba(255, 255, 255, 0.03);border-radius:12px;padding:18px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    .controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    label{font-size:13px;color:var(--muted)}
+    select,input[type=number]{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px;border-radius:8px;color:inherit}
+    button{background:var(--accent);border:0;padding:10px 14px;border-radius:10px;color:#042027;font-weight:600;cursor:pointer}
+
+    .area{display:grid;grid-template-columns:1fr 300px;gap:16px;margin-top:16px}
+    @media(max-width:880px){.area{grid-template-columns:1fr;}.side{order:2}}
+
+    .question-box{min-height:220px}
+    .question{font-size:18px;margin-bottom:12px}
+    .meta{display:flex;gap:12px;align-items:center;color:var(--muted);font-size:13px;margin-bottom:8px}
+    .choices{display:grid;grid-template-columns:1fr;gap:10px}
+    .choice{background:#9ac2ff;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.02);cursor:pointer}
+    .choice:hover{transform:translateY(-2px)}
+    .choice.disabled{cursor:default;opacity:0.85}
+    .choice.correct{background:linear-gradient(90deg, rgba(16,185,129,0.35));border-color:rgba(16,185,129,0.35)}
+    .choice.wrong{background:linear-gradient(90deg, rgba(239,68,68,0.25));border-color:rgba(239,68,68,0.25)}
+
+    .side{padding:12px}
+    .timer{height:10px;background:rgba(255,255,255,0.04);border-radius:99px;overflow:hidden;margin-bottom:10px}
+    .timer > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--accent),#7c3aed)}
+    .score{font-size:32px;font-weight:700;text-align:center;margin:18px 0}
+    .summary{font-size:14px;color:var(--muted);text-align:center}
+    .small-btn{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 10px;border-radius:8px;color:inherit;cursor:pointer}
+
+    footer{margin-top:12px;color:var(--muted);font-size:13px;text-align:center}
+
+    /* tiny accessible focus states */
+    .choice:focus{outline:3px solid rgba(6,182,212,0.16)}
+
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Lightweight Quiz App</h1>
+        <p class="lead">Multiple-choice quizzes with timers and instant feedback — HTML/CSS/JS (no build tools).</p>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="controls">
+        <label>Questions: <input id="numQuestions" type="number" min="1" max="50" value="10"></label>
+        <label>Time per question (s): <input id="timePerQ" type="number" min="5" max="120" value="20"></label>
+        <label>Source:
+          <select id="sourceSelect">
+            <option value="opentdb">Open Trivia DB (online)</option>
+            <option value="local">Local sample questions</option>
+          </select>
+        </label>
+        <button id="startBtn">Start Quiz</button>
+        <button id="shuffleBtn" class="small-btn">Shuffle Qs</button>
+      </div>
+
+      <div class="area">
+        <main>
+          <div class="question-box">
+            <div class="meta"><span id="qIndex">—</span><span id="category"> </span><span id="difficulty"></span></div>
+            <div class="question" id="questionText">Press Start to begin the quiz</div>
+            <div class="choices" id="choices"></div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
+            <button id="nextBtn" class="small-btn">Next</button>
+            <button id="quitBtn" class="small-btn">Quit</button>
+            <div style="margin-left:auto;color:var(--muted);font-size:13px">Answers are scored instantly.</div>
+          </div>
+        </main>
+
+        <aside class="side card">
+          <div class="timer" aria-hidden="true"><i id="timerBar"></i></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><div>Time left:</div><div id="timeLeft">—</div></div>
+          <div class="score" id="score">0 / 0</div>
+          <div class="summary" id="summary">No quiz running.</div>
+          <div style="margin-top:12px;display:flex;gap:8px;justify-content:center">
+            <button id="prevBtn" class="small-btn">Previous</button>
+            <button id="restartBtn" class="small-btn">Restart</button>
+          </div>
+        </aside>
+      </div>
+
+      <footer>Built with plain JavaScript — press Start to fetch questions (Open Trivia DB) or use local sample set.</footer>
+    </div>
+  </div>
+
+  <script>
+    // --- Simple quiz application (single-file) ---
+    // Features:
+    // * multiple-choice questions
+    // * per-question timer with progress bar
+    // * immediate feedback (correct/wrong)
+    // * instant scoring and summary
+    // * fetches from Open Trivia DB or uses a local fallback
+
+    // state
+    const state = {
+      questions: [],
+      current: 0,
+      score: 0,
+      totalAsked: 0,
+      timer: null,
+      timeRemaining: 0,
+      timePerQ: 20,
+      locked: false
+    }
+
+    // DOM
+    const startBtn = document.getElementById('startBtn')
+    const numQuestionsInput = document.getElementById('numQuestions')
+    const sourceSelect = document.getElementById('sourceSelect')
+    const timePerQInput = document.getElementById('timePerQ')
+    const questionText = document.getElementById('questionText')
+    const choicesEl = document.getElementById('choices')
+    const qIndex = document.getElementById('qIndex')
+    const categoryEl = document.getElementById('category')
+    const difficultyEl = document.getElementById('difficulty')
+    const timerBar = document.getElementById('timerBar')
+    const timeLeftEl = document.getElementById('timeLeft')
+    const scoreEl = document.getElementById('score')
+    const summaryEl = document.getElementById('summary')
+    const nextBtn = document.getElementById('nextBtn')
+    const prevBtn = document.getElementById('prevBtn')
+    const quitBtn = document.getElementById('quitBtn')
+    const restartBtn = document.getElementById('restartBtn')
+    const shuffleBtn = document.getElementById('shuffleBtn')
+
+    // local sample questions (fallback)
+    const localSample = [
+      {question: 'What is the capital of Germany?', correct: 'Berlin', incorrect: ['Munich','Frankfurt','Hamburg'], category:'Geography', difficulty:'easy'},
+  {question: 'Which planet is closest to the Sun?', correct: 'Mercury', incorrect: ['Venus','Earth','Mars'], category:'Space', difficulty:'easy'},
+  {question: 'In which year did World War II end?', correct: '1945', incorrect: ['1939','1942','1950'], category:'History', difficulty:'medium'},
+  {question: 'What is the chemical symbol for Gold?', correct: 'Au', incorrect: ['Ag','Gd','Go'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Who painted the Mona Lisa?', correct: 'Leonardo da Vinci', incorrect: ['Michelangelo','Raphael','Vincent van Gogh'], category:'Art', difficulty:'easy'},
+  {question: 'Which is the largest ocean on Earth?', correct: 'Pacific Ocean', incorrect: ['Atlantic Ocean','Indian Ocean','Arctic Ocean'], category:'Geography', difficulty:'easy'},
+  {question: 'What is the square root of 144?', correct: '12', incorrect: ['14','10','16'], category:'Math', difficulty:'easy'},
+  {question: 'Who is the author of "1984"?', correct: 'George Orwell', incorrect: ['Aldous Huxley','J.R.R. Tolkien','Ernest Hemingway'], category:'Literature', difficulty:'medium'},
+  {question: 'Which element has the atomic number 1?', correct: 'Hydrogen', incorrect: ['Helium','Oxygen','Carbon'], category:'Chemistry', difficulty:'easy'},
+  {question: 'In computing, what does "CPU" stand for?', correct: 'Central Processing Unit', incorrect: ['Computer Power Unit','Central Program Utility','Control Processing Unit'], category:'Computers', difficulty:'easy'},
+  {question: 'Which gas do plants absorb from the atmosphere?', correct: 'Carbon Dioxide', incorrect: ['Oxygen','Nitrogen','Hydrogen'], category:'Biology', difficulty:'easy'},
+  {question: 'Who developed the theory of relativity?', correct: 'Albert Einstein', incorrect: ['Isaac Newton','Niels Bohr','Galileo Galilei'], category:'Physics', difficulty:'medium'},
+  {question: 'Which country is known as the Land of the Rising Sun?', correct: 'Japan', incorrect: ['China','Thailand','India'], category:'Geography', difficulty:'easy'},
+  {question: 'What is the hardest natural substance?', correct: 'Diamond', incorrect: ['Gold','Iron','Quartz'], category:'Science', difficulty:'easy'},
+  {question: 'How many continents are there on Earth?', correct: '7', incorrect: ['5','6','8'], category:'Geography', difficulty:'easy'},
+  {question: 'What is H2O commonly known as?', correct: 'Water', incorrect: ['Oxygen','Hydrogen','Salt'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Who is known as the Father of Computers?', correct: 'Charles Babbage', incorrect: ['Alan Turing','Bill Gates','Steve Jobs'], category:'Computers', difficulty:'medium'},
+  {question: 'Which organ pumps blood through the body?', correct: 'Heart', incorrect: ['Lungs','Kidneys','Liver'], category:'Biology', difficulty:'easy'},
+  {question: 'What is the largest planet in our solar system?', correct: 'Jupiter', incorrect: ['Saturn','Neptune','Earth'], category:'Space', difficulty:'easy'},
+  {question: 'Who discovered penicillin?', correct: 'Alexander Fleming', incorrect: ['Marie Curie','Louis Pasteur','Joseph Lister'], category:'Biology', difficulty:'medium'},
+  {question: 'What is 15 × 6?', correct: '90', incorrect: ['80','85','95'], category:'Math', difficulty:'easy'},
+  {question: 'Which Shakespeare play features Romeo and Juliet?', correct: 'Romeo and Juliet', incorrect: ['Hamlet','Macbeth','Othello'], category:'Literature', difficulty:'easy'},
+  {question: 'Which desert is the largest in the world?', correct: 'Sahara Desert', incorrect: ['Gobi Desert','Kalahari Desert','Arabian Desert'], category:'Geography', difficulty:'medium'},
+  {question: 'What is the speed of light?', correct: '299,792 km/s', incorrect: ['150,000 km/s','1,000,000 km/s','30,000 km/s'], category:'Physics', difficulty:'hard'},
+  {question: 'Which vitamin is produced when skin is exposed to sunlight?', correct: 'Vitamin D', incorrect: ['Vitamin A','Vitamin C','Vitamin B12'], category:'Biology', difficulty:'easy'},
+  {question: 'What is the capital of Canada?', correct: 'Ottawa', incorrect: ['Toronto','Vancouver','Montreal'], category:'Geography', difficulty:'medium'},
+  {question: 'Who wrote "Pride and Prejudice"?', correct: 'Jane Austen', incorrect: ['Charlotte Brontë','Emily Brontë','Mary Shelley'], category:'Literature', difficulty:'medium'},
+  {question: 'What does HTTP stand for?', correct: 'HyperText Transfer Protocol', incorrect: ['HighText Transfer Protocol','Hyperlink Transmission Process','Hyper Transfer Text Protocol'], category:'Computers', difficulty:'medium'},
+  {question: 'Which blood type is known as the universal donor?', correct: 'O Negative', incorrect: ['O Positive','AB Positive','B Negative'], category:'Biology', difficulty:'medium'},
+  {question: 'Which city hosted the 2016 Summer Olympics?', correct: 'Rio de Janeiro', incorrect: ['London','Beijing','Tokyo'], category:'Sports', difficulty:'medium'},
+  {question: 'Which is the smallest country in the world?', correct: 'Vatican City', incorrect: ['Monaco','Malta','San Marino'], category:'Geography', difficulty:'medium'},
+  {question: 'What is the freezing point of water in Celsius?', correct: '0°C', incorrect: ['-1°C','1°C','100°C'], category:'Science', difficulty:'easy'},
+  {question: 'Who was the first man to step on the Moon?', correct: 'Neil Armstrong', incorrect: ['Buzz Aldrin','Yuri Gagarin','Michael Collins'], category:'Space', difficulty:'easy'},
+  {question: 'Which instrument measures atmospheric pressure?', correct: 'Barometer', incorrect: ['Thermometer','Hygrometer','Altimeter'], category:'Physics', difficulty:'medium'},
+  {question: 'Which programming language is known as the mother of all languages?', correct: 'C', incorrect: ['Java','Python','Fortran'], category:'Computers', difficulty:'medium'},
+  {question: 'Which ocean lies on the east coast of the United States?', correct: 'Atlantic Ocean', incorrect: ['Pacific Ocean','Indian Ocean','Arctic Ocean'], category:'Geography', difficulty:'easy'},
+  {question: 'Who invented the light bulb?', correct: 'Thomas Edison', incorrect: ['Nikola Tesla','Alexander Bell','Michael Faraday'], category:'History', difficulty:'medium'},
+  {question: 'What is the national animal of India?', correct: 'Bengal Tiger', incorrect: ['Elephant','Lion','Leopard'], category:'General Knowledge', difficulty:'easy'},
+  {question: 'Which is the longest river in the world?', correct: 'Nile', incorrect: ['Amazon','Yangtze','Mississippi'], category:'Geography', difficulty:'medium'},
+  {question: 'What is 100 divided by 4?', correct: '25', incorrect: ['20','40','50'], category:'Math', difficulty:'easy'},
+  {question: 'Who composed the Four Seasons?', correct: 'Antonio Vivaldi', incorrect: ['Mozart','Beethoven','Bach'], category:'Music', difficulty:'medium'},
+  {question: 'What does DNA stand for?', correct: 'Deoxyribonucleic Acid', incorrect: ['Dinucleic Acid','Deoxynucleic Acid','Dioxygen Acid'], category:'Biology', difficulty:'medium'},
+  {question: 'Which planet has rings around it?', correct: 'Saturn', incorrect: ['Jupiter','Uranus','Neptune'], category:'Space', difficulty:'easy'},
+  {question: 'What is the capital of Italy?', correct: 'Rome', incorrect: ['Milan','Venice','Florence'], category:'Geography', difficulty:'easy'},
+  {question: 'In which sport is the term "love" used?', correct: 'Tennis', incorrect: ['Cricket','Football','Hockey'], category:'Sports', difficulty:'easy'},
+  {question: 'Which is the largest mammal?', correct: 'Blue Whale', incorrect: ['Elephant','Giraffe','Shark'], category:'Biology', difficulty:'easy'},
+  {question: 'Which gas is essential for breathing?', correct: 'Oxygen', incorrect: ['Carbon Dioxide','Nitrogen','Hydrogen'], category:'Biology', difficulty:'easy'},
+  {question: 'Who was the first President of the United States?', correct: 'George Washington', incorrect: ['Thomas Jefferson','Abraham Lincoln','John Adams'], category:'History', difficulty:'easy'},
+  {question: 'What is the boiling point of water at sea level in Celsius?', correct: '100°C', incorrect: ['90°C','80°C','120°C'], category:'Science', difficulty:'easy'},
+  {question: 'What is the capital of Australia?', correct: 'Canberra', incorrect: ['Sydney','Melbourne','Perth'], category:'Geography', difficulty:'medium'},
+  {question: 'Which planet is called the Morning Star?', correct: 'Venus', incorrect: ['Mercury','Mars','Jupiter'], category:'Space', difficulty:'easy'},
+    {question: 'What is the capital of Russia?', correct: 'Moscow', incorrect: ['St. Petersburg','Kazan','Novosibirsk'], category:'Geography', difficulty:'easy'},
+  {question: 'Which gas makes up most of Earth’s atmosphere?', correct: 'Nitrogen', incorrect: ['Oxygen','Carbon Dioxide','Argon'], category:'Science', difficulty:'medium'},
+  {question: 'Who painted The Starry Night?', correct: 'Vincent van Gogh', incorrect: ['Pablo Picasso','Claude Monet','Salvador Dalí'], category:'Art', difficulty:'medium'},
+  {question: 'Which is the fastest land animal?', correct: 'Cheetah', incorrect: ['Leopard','Tiger','Lion'], category:'Biology', difficulty:'easy'},
+  {question: 'In which year did India gain independence?', correct: '1947', incorrect: ['1950','1935','1960'], category:'History', difficulty:'easy'},
+  {question: 'Which organ in the human body detoxifies chemicals?', correct: 'Liver', incorrect: ['Kidneys','Lungs','Pancreas'], category:'Biology', difficulty:'medium'},
+  {question: 'What is the capital of Brazil?', correct: 'Brasília', incorrect: ['Rio de Janeiro','São Paulo','Salvador'], category:'Geography', difficulty:'medium'},
+  {question: 'Which programming language is primarily used for Android app development?', correct: 'Java', incorrect: ['Python','Swift','C#'], category:'Computers', difficulty:'medium'},
+  {question: 'How many players are on a soccer team (on field)?', correct: '11', incorrect: ['9','10','12'], category:'Sports', difficulty:'easy'},
+  {question: 'What is the chemical symbol for Iron?', correct: 'Fe', incorrect: ['Ir','In','I'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Who discovered gravity?', correct: 'Isaac Newton', incorrect: ['Albert Einstein','Galileo Galilei','Johannes Kepler'], category:'Physics', difficulty:'easy'},
+  {question: 'Which country hosted the 2018 FIFA World Cup?', correct: 'Russia', incorrect: ['Brazil','Germany','South Africa'], category:'Sports', difficulty:'medium'},
+  {question: 'What is 9 squared?', correct: '81', incorrect: ['72','90','99'], category:'Math', difficulty:'easy'},
+  {question: 'Who wrote "The Iliad"?', correct: 'Homer', incorrect: ['Virgil','Sophocles','Plato'], category:'Literature', difficulty:'hard'},
+  {question: 'What is the smallest prime number?', correct: '2', incorrect: ['1','3','5'], category:'Math', difficulty:'easy'},
+  {question: 'Which is the hottest planet in the solar system?', correct: 'Venus', incorrect: ['Mercury','Mars','Jupiter'], category:'Space', difficulty:'medium'},
+  {question: 'Who invented the telephone?', correct: 'Alexander Graham Bell', incorrect: ['Thomas Edison','Nikola Tesla','Samuel Morse'], category:'History', difficulty:'medium'},
+  {question: 'Which continent is known as the Dark Continent?', correct: 'Africa', incorrect: ['Asia','South America','Australia'], category:'Geography', difficulty:'medium'},
+  {question: 'What is the national sport of Japan?', correct: 'Sumo Wrestling', incorrect: ['Baseball','Karate','Judo'], category:'Sports', difficulty:'medium'},
+  {question: 'Which language is the most spoken worldwide?', correct: 'Mandarin Chinese', incorrect: ['English','Hindi','Spanish'], category:'General Knowledge', difficulty:'medium'},
+  {question: 'What does RAM stand for in computing?', correct: 'Random Access Memory', incorrect: ['Read Access Memory','Rapid Application Module','Run All Memory'], category:'Computers', difficulty:'easy'},
+  {question: 'Who was the first woman to win a Nobel Prize?', correct: 'Marie Curie', incorrect: ['Mother Teresa','Rosalind Franklin','Florence Nightingale'], category:'History', difficulty:'medium'},
+  {question: 'Which instrument is used to measure temperature?', correct: 'Thermometer', incorrect: ['Barometer','Altimeter','Seismograph'], category:'Physics', difficulty:'easy'},
+  {question: 'What is the capital of Egypt?', correct: 'Cairo', incorrect: ['Alexandria','Luxor','Giza'], category:'Geography', difficulty:'easy'},
+  {question: 'Which number comes after 9999?', correct: '10000', incorrect: ['9998','10001','10100'], category:'Math', difficulty:'easy'},
+  {question: 'Who painted The Last Supper?', correct: 'Leonardo da Vinci', incorrect: ['Michelangelo','Raphael','Donatello'], category:'Art', difficulty:'easy'},
+  {question: 'Which bird is a universal symbol of peace?', correct: 'Dove', incorrect: ['Eagle','Owl','Swan'], category:'General Knowledge', difficulty:'easy'},
+  {question: 'Which is the coldest continent on Earth?', correct: 'Antarctica', incorrect: ['Arctic','Europe','North America'], category:'Geography', difficulty:'easy'},
+  {question: 'What is 25% of 200?', correct: '50', incorrect: ['25','40','60'], category:'Math', difficulty:'easy'},
+  {question: 'Which natural satellite orbits the Earth?', correct: 'Moon', incorrect: ['Phobos','Europa','Titan'], category:'Space', difficulty:'easy'},
+  {question: 'Which organelle is known as the powerhouse of the cell?', correct: 'Mitochondria', incorrect: ['Nucleus','Ribosome','Chloroplast'], category:'Biology', difficulty:'medium'},
+  {question: 'What is the capital of South Korea?', correct: 'Seoul', incorrect: ['Busan','Incheon','Pyongyang'], category:'Geography', difficulty:'medium'},
+  {question: 'Which continent is the largest by area?', correct: 'Asia', incorrect: ['Africa','North America','Europe'], category:'Geography', difficulty:'easy'},
+  {question: 'Who discovered electricity with a kite experiment?', correct: 'Benjamin Franklin', incorrect: ['Thomas Edison','Nikola Tesla','James Watt'], category:'History', difficulty:'medium'},
+  {question: 'Which is the national flower of the Netherlands?', correct: 'Tulip', incorrect: ['Rose','Lily','Sunflower'], category:'General Knowledge', difficulty:'easy'},
+  {question: 'What is the capital of Spain?', correct: 'Madrid', incorrect: ['Barcelona','Seville','Valencia'], category:'Geography', difficulty:'easy'},
+  {question: 'Who developed the polio vaccine?', correct: 'Jonas Salk', incorrect: ['Alexander Fleming','Edward Jenner','Louis Pasteur'], category:'Biology', difficulty:'medium'},
+  {question: 'Which is the longest bone in the human body?', correct: 'Femur', incorrect: ['Tibia','Spine','Humerus'], category:'Biology', difficulty:'medium'},
+  {question: 'What is the SI unit of force?', correct: 'Newton', incorrect: ['Joule','Pascal','Watt'], category:'Physics', difficulty:'medium'},
+  {question: 'Which planet has the most moons?', correct: 'Saturn', incorrect: ['Jupiter','Mars','Neptune'], category:'Space', difficulty:'hard'},
+  {question: 'What is 50 × 4?', correct: '200', incorrect: ['150','250','400'], category:'Math', difficulty:'easy'},
+  {question: 'Who was the first female Prime Minister of the UK?', correct: 'Margaret Thatcher', incorrect: ['Theresa May','Angela Merkel','Indira Gandhi'], category:'History', difficulty:'medium'},
+  {question: 'What is the capital of Mexico?', correct: 'Mexico City', incorrect: ['Guadalajara','Cancún','Monterrey'], category:'Geography', difficulty:'easy'},
+  {question: 'Which gas is commonly known as laughing gas?', correct: 'Nitrous Oxide', incorrect: ['Carbon Dioxide','Ozone','Ammonia'], category:'Chemistry', difficulty:'medium'},
+  {question: 'Who wrote "Hamlet"?', correct: 'William Shakespeare', incorrect: ['Christopher Marlowe','John Milton','Ben Jonson'], category:'Literature', difficulty:'easy'},
+  {question: 'What is the capital of Argentina?', correct: 'Buenos Aires', incorrect: ['Córdoba','Rosario','Mendoza'], category:'Geography', difficulty:'medium'},
+  {question: 'Which part of the plant carries out photosynthesis?', correct: 'Leaves', incorrect: ['Roots','Stem','Flowers'], category:'Biology', difficulty:'easy'},
+  {question: 'What is 7 × 8?', correct: '56', incorrect: ['54','64','48'], category:'Math', difficulty:'easy'},
+  {question: 'Which planet is known for its Great Red Spot?', correct: 'Jupiter', incorrect: ['Saturn','Mars','Neptune'], category:'Space', difficulty:'medium'},
+  {question: 'What is the capital of Turkey?', correct: 'Ankara', incorrect: ['Istanbul','Izmir','Bursa'], category:'Geography', difficulty:'medium'},
+    {question: 'Which blood type is known as the universal donor?', correct: 'O negative', incorrect: ['A positive','B negative','AB positive'], category:'Biology', difficulty:'medium'},
+  {question: 'What is the capital of Canada?', correct: 'Ottawa', incorrect: ['Toronto','Vancouver','Montreal'], category:'Geography', difficulty:'medium'},
+  {question: 'Who developed the theory of relativity?', correct: 'Albert Einstein', incorrect: ['Isaac Newton','Galileo Galilei','Niels Bohr'], category:'Physics', difficulty:'easy'},
+  {question: 'Which is the largest mammal on Earth?', correct: 'Blue Whale', incorrect: ['Elephant','Shark','Giraffe'], category:'Biology', difficulty:'easy'},
+  {question: 'What is 15 × 12?', correct: '180', incorrect: ['160','190','200'], category:'Math', difficulty:'medium'},
+  {question: 'Which element has the chemical symbol O?', correct: 'Oxygen', incorrect: ['Osmium','Oxide','Obsidian'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Who painted the Mona Lisa?', correct: 'Leonardo da Vinci', incorrect: ['Michelangelo','Raphael','Donatello'], category:'Art', difficulty:'easy'},
+  {question: 'Which country invented paper?', correct: 'China', incorrect: ['Egypt','India','Greece'], category:'History', difficulty:'medium'},
+  {question: 'What is the capital of Italy?', correct: 'Rome', incorrect: ['Milan','Venice','Florence'], category:'Geography', difficulty:'easy'},
+  {question: 'Which gas is essential for respiration?', correct: 'Oxygen', incorrect: ['Carbon Dioxide','Hydrogen','Nitrogen'], category:'Biology', difficulty:'easy'},
+  {question: 'Which metal is liquid at room temperature?', correct: 'Mercury', incorrect: ['Lead','Sodium','Aluminum'], category:'Chemistry', difficulty:'medium'},
+  {question: 'Who wrote "Pride and Prejudice"?', correct: 'Jane Austen', incorrect: ['Charlotte Brontë','Mary Shelley','Emily Dickinson'], category:'Literature', difficulty:'medium'},
+  {question: 'What is the capital of Australia?', correct: 'Canberra', incorrect: ['Sydney','Melbourne','Perth'], category:'Geography', difficulty:'medium'},
+  {question: 'What is the square root of 144?', correct: '12', incorrect: ['11','13','14'], category:'Math', difficulty:'easy'},
+  {question: 'Which country is called the Land of the Rising Sun?', correct: 'Japan', incorrect: ['China','Thailand','Korea'], category:'General Knowledge', difficulty:'easy'},
+  {question: 'Which is the tallest mountain in the world?', correct: 'Mount Everest', incorrect: ['K2','Kangchenjunga','Lhotse'], category:'Geography', difficulty:'easy'},
+  {question: 'Who discovered penicillin?', correct: 'Alexander Fleming', incorrect: ['Louis Pasteur','Joseph Lister','Robert Koch'], category:'Biology', difficulty:'medium'},
+  {question: 'What is 100 ÷ 4?', correct: '25', incorrect: ['20','24','30'], category:'Math', difficulty:'easy'},
+  {question: 'Which is the largest ocean on Earth?', correct: 'Pacific Ocean', incorrect: ['Atlantic Ocean','Indian Ocean','Arctic Ocean'], category:'Geography', difficulty:'easy'},
+  {question: 'What is the capital of Thailand?', correct: 'Bangkok', incorrect: ['Chiang Mai','Phuket','Pattaya'], category:'Geography', difficulty:'medium'},
+  {question: 'Who wrote "1984"?', correct: 'George Orwell', incorrect: ['Aldous Huxley','Ray Bradbury','J.R.R. Tolkien'], category:'Literature', difficulty:'medium'},
+  {question: 'Which is the largest desert in the world?', correct: 'Sahara', incorrect: ['Gobi','Kalahari','Arabian'], category:'Geography', difficulty:'medium'},
+  {question: 'What is H2O commonly known as?', correct: 'Water', incorrect: ['Hydrogen','Oxygen','Salt'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Who is known as the Father of Computers?', correct: 'Charles Babbage', incorrect: ['Alan Turing','John von Neumann','Bill Gates'], category:'Computers', difficulty:'medium'},
+  {question: 'What is 200 ÷ 5?', correct: '40', incorrect: ['30','35','45'], category:'Math', difficulty:'easy'},
+  {question: 'Which is the longest river in the world?', correct: 'Nile', incorrect: ['Amazon','Yangtze','Mississippi'], category:'Geography', difficulty:'hard'},
+  {question: 'Which organ pumps blood in the human body?', correct: 'Heart', incorrect: ['Lungs','Brain','Kidneys'], category:'Biology', difficulty:'easy'},
+  {question: 'What is the capital of Germany?', correct: 'Berlin', incorrect: ['Munich','Frankfurt','Hamburg'], category:'Geography', difficulty:'easy'},
+  {question: 'Which gas do plants absorb for photosynthesis?', correct: 'Carbon Dioxide', incorrect: ['Oxygen','Nitrogen','Hydrogen'], category:'Biology', difficulty:'easy'},
+  {question: 'Who wrote "The Odyssey"?', correct: 'Homer', incorrect: ['Sophocles','Euripides','Aristophanes'], category:'Literature', difficulty:'hard'},
+  {question: 'What is 13 × 7?', correct: '91', incorrect: ['87','90','93'], category:'Math', difficulty:'medium'},
+  {question: 'Which country gifted the Statue of Liberty to the USA?', correct: 'France', incorrect: ['UK','Spain','Germany'], category:'History', difficulty:'medium'},
+  {question: 'Which element has the symbol Na?', correct: 'Sodium', incorrect: ['Nitrogen','Nickel','Neon'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Which is the smallest country in the world?', correct: 'Vatican City', incorrect: ['Monaco','San Marino','Liechtenstein'], category:'Geography', difficulty:'medium'},
+  {question: 'What is the capital of South Africa?', correct: 'Pretoria (administrative)', incorrect: ['Cape Town','Johannesburg','Durban'], category:'Geography', difficulty:'hard'},
+  {question: 'Which is the largest planet in the solar system?', correct: 'Jupiter', incorrect: ['Saturn','Neptune','Earth'], category:'Space', difficulty:'easy'},
+  {question: 'What is 8 cubed?', correct: '512', incorrect: ['128','256','1000'], category:'Math', difficulty:'hard'},
+  {question: 'Who invented the World Wide Web?', correct: 'Tim Berners-Lee', incorrect: ['Bill Gates','Steve Jobs','Mark Zuckerberg'], category:'Computers', difficulty:'medium'},
+  {question: 'Which organ helps in filtering blood in humans?', correct: 'Kidneys', incorrect: ['Liver','Heart','Lungs'], category:'Biology', difficulty:'medium'},
+  {question: 'What is the capital of Indonesia?', correct: 'Jakarta', incorrect: ['Bali','Bandung','Surabaya'], category:'Geography', difficulty:'medium'},
+  {question: 'Which instrument measures atmospheric pressure?', correct: 'Barometer', incorrect: ['Thermometer','Altimeter','Seismograph'], category:'Physics', difficulty:'medium'},
+  {question: 'What is the hardest natural substance?', correct: 'Diamond', incorrect: ['Gold','Iron','Granite'], category:'Chemistry', difficulty:'medium'},
+  {question: 'Who painted the ceiling of the Sistine Chapel?', correct: 'Michelangelo', incorrect: ['Raphael','Da Vinci','Donatello'], category:'Art', difficulty:'medium'},
+  {question: 'What is the capital of Saudi Arabia?', correct: 'Riyadh', incorrect: ['Jeddah','Mecca','Medina'], category:'Geography', difficulty:'medium'},
+  {question: 'What is 21 × 5?', correct: '105', incorrect: ['95','110','115'], category:'Math', difficulty:'easy'},
+  {question: 'Which is the most abundant element in the universe?', correct: 'Hydrogen', incorrect: ['Oxygen','Helium','Carbon'], category:'Physics', difficulty:'medium'},
+  {question: 'Who was the first man on the Moon?', correct: 'Neil Armstrong', incorrect: ['Buzz Aldrin','Yuri Gagarin','Michael Collins'], category:'Space', difficulty:'easy'},
+  {question: 'Which country is famous for the pyramids?', correct: 'Egypt', incorrect: ['Mexico','Peru','Iraq'], category:'History', difficulty:'easy'},
+  {question: 'Which continent is known as the cradle of civilization?', correct: 'Asia', incorrect: ['Africa','Europe','South America'], category:'History', difficulty:'hard'},
+  {question: 'What is the freezing point of water in Celsius?', correct: '0', incorrect: ['-1','32','1'], category:'Physics', difficulty:'easy'},
+    {question: 'Which continent is the Sahara Desert located in?', correct: 'Africa', incorrect: ['Asia','Australia','South America'], category:'Geography', difficulty:'easy'},
+  {question: 'What is 19 × 19?', correct: '361', incorrect: ['351','371','381'], category:'Math', difficulty:'hard'},
+  {question: 'Who is known as the Father of Geometry?', correct: 'Euclid', incorrect: ['Archimedes','Pythagoras','Aristotle'], category:'Math', difficulty:'medium'},
+  {question: 'What is the capital of Pakistan?', correct: 'Islamabad', incorrect: ['Karachi','Lahore','Peshawar'], category:'Geography', difficulty:'medium'},
+  {question: 'Which vitamin is produced when human skin is exposed to sunlight?', correct: 'Vitamin D', incorrect: ['Vitamin A','Vitamin C','Vitamin K'], category:'Biology', difficulty:'easy'},
+  {question: 'Which instrument measures earthquakes?', correct: 'Seismograph', incorrect: ['Thermometer','Barometer','Anemometer'], category:'Physics', difficulty:'medium'},
+  {question: 'What is the chemical symbol for Gold?', correct: 'Au', incorrect: ['Ag','Gd','Go'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Who was the first President of the United States?', correct: 'George Washington', incorrect: ['Thomas Jefferson','John Adams','Abraham Lincoln'], category:'History', difficulty:'easy'},
+  {question: 'Which is the largest island in the world?', correct: 'Greenland', incorrect: ['Madagascar','New Guinea','Borneo'], category:'Geography', difficulty:'medium'},
+  {question: 'Which language has the most native speakers?', correct: 'Mandarin Chinese', incorrect: ['English','Spanish','Hindi'], category:'General Knowledge', difficulty:'medium'},
+  {question: 'What is 14 × 14?', correct: '196', incorrect: ['186','206','176'], category:'Math', difficulty:'medium'},
+  {question: 'What is the capital of Kenya?', correct: 'Nairobi', incorrect: ['Mombasa','Kisumu','Dodoma'], category:'Geography', difficulty:'medium'},
+  {question: 'Which scientist proposed the three laws of motion?', correct: 'Isaac Newton', incorrect: ['Albert Einstein','Galileo','Kepler'], category:'Physics', difficulty:'easy'},
+  {question: 'Which element has the atomic number 1?', correct: 'Hydrogen', incorrect: ['Helium','Lithium','Oxygen'], category:'Chemistry', difficulty:'easy'},
+  {question: 'Which country is famous for the Great Wall?', correct: 'China', incorrect: ['India','Japan','Mongolia'], category:'History', difficulty:'easy'},
+  {question: 'What is the capital of Nepal?', correct: 'Kathmandu', incorrect: ['Pokhara','Lalitpur','Bhaktapur'], category:'Geography', difficulty:'medium'},
+  {question: 'What is 72 ÷ 9?', correct: '8', incorrect: ['6','7','9'], category:'Math', difficulty:'easy'},
+  {question: 'Who invented the light bulb?', correct: 'Thomas Edison', incorrect: ['Nikola Tesla','Benjamin Franklin','Michael Faraday'], category:'History', difficulty:'medium'},
+  {question: 'Which gas do humans exhale?', correct: 'Carbon Dioxide', incorrect: ['Oxygen','Nitrogen','Hydrogen'], category:'Biology', difficulty:'easy'},
+  {question: 'Which is the tallest building in the world (as of 2025)?', correct: 'Burj Khalifa', incorrect: ['Shanghai Tower','Abraj Al-Bait','One World Trade Center'], category:'General Knowledge', difficulty:'medium'},
+  {question: 'What is the capital of Sri Lanka?', correct: 'Sri Jayawardenepura Kotte', incorrect: ['Colombo','Galle','Kandy'], category:'Geography', difficulty:'hard'},
+  {question: 'What is the boiling point of water in Celsius?', correct: '100', incorrect: ['90','110','95'], category:'Physics', difficulty:'easy'},
+  {question: 'Which organ produces insulin?', correct: 'Pancreas', incorrect: ['Liver','Stomach','Kidneys'], category:'Biology', difficulty:'medium'},
+  {question: 'Which is the largest continent by population?', correct: 'Asia', incorrect: ['Africa','Europe','North America'], category:'Geography', difficulty:'easy'},
+  {question: 'Who wrote "The Divine Comedy"?', correct: 'Dante Alighieri', incorrect: ['Homer','Virgil','Cicero'], category:'Literature', difficulty:'hard'},
+  {question: 'What is 16 squared?', correct: '256', incorrect: ['246','266','276'], category:'Math', difficulty:'medium'},
+  {question: 'Which animal lays the largest eggs?', correct: 'Ostrich', incorrect: ['Chicken','Eagle','Penguin'], category:'Biology', difficulty:'medium'},
+  {question: 'What is the capital of Iran?', correct: 'Tehran', incorrect: ['Shiraz','Isfahan','Mashhad'], category:'Geography', difficulty:'medium'},
+  {question: 'Which part of the eye controls the amount of light entering?', correct: 'Iris', incorrect: ['Lens','Cornea','Retina'], category:'Biology', difficulty:'medium'},
+  {question: 'Which year did World War II end?', correct: '1945', incorrect: ['1939','1940','1950'], category:'History', difficulty:'medium'},
+  {question: 'Which is the nearest star to Earth?', correct: 'Sun', incorrect: ['Alpha Centauri','Sirius','Polaris'], category:'Space', difficulty:'easy'},
+  {question: 'What is 3 cubed?', correct: '27', incorrect: ['9','18','36'], category:'Math', difficulty:'easy'},
+  {question: 'Which country is known as the Land of Kangaroos?', correct: 'Australia', incorrect: ['New Zealand','South Africa','Papua New Guinea'], category:'General Knowledge', difficulty:'easy'},
+  {question: 'What is the capital of Bangladesh?', correct: 'Dhaka', incorrect: ['Chittagong','Khulna','Sylhet'], category:'Geography', difficulty:'medium'},
+  {question: 'Which element is necessary for making nuclear energy?', correct: 'Uranium', incorrect: ['Carbon','Iron','Helium'], category:'Chemistry', difficulty:'hard'},
+  {question: 'Who painted The Persistence of Memory?', correct: 'Salvador Dalí', incorrect: ['Pablo Picasso','Claude Monet','Van Gogh'], category:'Art', difficulty:'medium'},
+  {question: 'What is 1 kilometer equal to in meters?', correct: '1000', incorrect: ['100','10000','500'], category:'Math', difficulty:'easy'},
+  {question: 'Which animal is known as the King of the Jungle?', correct: 'Lion', incorrect: ['Tiger','Elephant','Cheetah'], category:'Biology', difficulty:'easy'},
+  {question: 'What is the capital of Switzerland?', correct: 'Bern', incorrect: ['Zurich','Geneva','Basel'], category:'Geography', difficulty:'medium'},
+  {question: 'Which metal is used in electrical wiring?', correct: 'Copper', incorrect: ['Iron','Aluminum','Silver'], category:'Physics', difficulty:'easy'},
+  {question: 'Which continent has the most countries?', correct: 'Africa', incorrect: ['Asia','Europe','South America'], category:'Geography', difficulty:'medium'},
+  {question: 'What is 18 ÷ 3?', correct: '6', incorrect: ['5','7','9'], category:'Math', difficulty:'easy'},
+  {question: 'Who invented the airplane?', correct: 'Wright Brothers', incorrect: ['Henry Ford','Thomas Edison','Nikola Tesla'], category:'History', difficulty:'medium'},
+  {question: 'Which galaxy do we live in?', correct: 'Milky Way', incorrect: ['Andromeda','Whirlpool','Sombrero'], category:'Space', difficulty:'easy'},
+  {question: 'What is the capital of Nigeria?', correct: 'Abuja', incorrect: ['Lagos','Kano','Ibadan'], category:'Geography', difficulty:'medium'},
+  {question: 'Which scientist proposed the heliocentric model?', correct: 'Nicolaus Copernicus', incorrect: ['Galileo','Kepler','Ptolemy'], category:'History', difficulty:'hard'},
+  {question: 'Which instrument is used to view stars and planets?', correct: 'Telescope', incorrect: ['Microscope','Binoculars','Periscope'], category:'Physics', difficulty:'easy'},
+  {question: 'What is 6 × 11?', correct: '66', incorrect: ['56','76','86'], category:'Math', difficulty:'easy'},
+  {question: 'Which country has the most population?', correct: 'India', incorrect: ['China','USA','Indonesia'], category:'General Knowledge', difficulty:'medium'},
+  {question: 'Which gas is used in balloons?', correct: 'Helium', incorrect: ['Hydrogen','Oxygen','Nitrogen'], category:'Chemistry', difficulty:'easy'}
+
+]
+
+    // helpers
+    function shuffle(arr){ for(let i=arr.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]] } }
+    function decodeHTMLEntities(str){ const txt = document.createElement('textarea'); txt.innerHTML = str; return txt.value }
+
+    // fetch questions from Open Trivia DB
+    async function fetchOpenTDB(amount){
+      const url = `https://opentdb.com/api.php?amount=${amount}&type=multiple`;
+      try{
+        const res = await fetch(url);
+        const data = await res.json();
+        if(data.response_code !== 0) throw new Error('No questions returned')
+        return data.results.map(r=>({question: decodeHTMLEntities(r.question), correct: decodeHTMLEntities(r.correct_answer), incorrect: r.incorrect_answers.map(decodeHTMLEntities), category:r.category, difficulty:r.difficulty}))
+      }catch(err){
+        console.warn('Fetch failed, falling back to local sample:', err)
+        return localSample.slice();
+      }
+    }
+
+    // render question
+    function renderQuestion(){
+      const q = state.questions[state.current]
+      if(!q){ questionText.textContent = 'No more questions.'; choicesEl.innerHTML=''; summaryEl.textContent='Quiz finished or no questions.'; return }
+      qIndex.textContent = `Question ${state.current+1} / ${state.questions.length}`
+      categoryEl.textContent = q.category ? `• ${q.category}` : ''
+      difficultyEl.textContent = q.difficulty ? `• ${q.difficulty}` : ''
+      questionText.textContent = q.question
+
+      // prepare choices
+      const opts = [q.correct, ...q.incorrect].map(s=>({text:s,correct: s===q.correct})); shuffle(opts)
+      choicesEl.innerHTML = '';
+      opts.forEach((opt, i)=>{
+        const btn = document.createElement('button')
+        btn.className = 'choice'
+        btn.type = 'button'
+        btn.tabIndex = 0
+        btn.innerText = opt.text
+        btn.addEventListener('click', ()=> handleAnswer(btn, opt.correct))
+        choicesEl.appendChild(btn)
+      })
+
+      state.locked = false
+      startTimer()
+    }
+
+    function handleAnswer(btn, isCorrect){
+      if(state.locked) return
+      state.locked = true
+      stopTimer()
+      // mark choices
+      const all = choicesEl.querySelectorAll('.choice')
+      all.forEach(b=>{ b.classList.add('disabled'); b.disabled = true })
+
+      if(isCorrect){
+        btn.classList.add('correct')
+        state.score++
+      }else{
+        btn.classList.add('wrong')
+        // highlight the correct answer
+        all.forEach(b=>{ if(b.innerText === state.questions[state.current].correct) b.classList.add('correct') })
+      }
+      state.totalAsked++
+      updateScore()
+      updateSummary()
+    }
+
+    function updateScore(){ scoreEl.textContent = `${state.score} / ${state.questions.length}` }
+    function updateSummary(){ summaryEl.textContent = `Answered: ${state.totalAsked} · Correct: ${state.score} · Remaining: ${state.questions.length - (state.current+1)}` }
+
+    // navigation
+    nextBtn.addEventListener('click', ()=>{
+      if(state.current < state.questions.length - 1){ state.current++; renderQuestion() } else { questionText.textContent = 'Quiz complete!'; choicesEl.innerHTML=''; showResults() }
+    })
+    prevBtn.addEventListener('click', ()=>{ if(state.current>0){ state.current--; renderQuestion() } })
+    quitBtn.addEventListener('click', ()=>{ stopTimer(); resetState(); renderIntro() })
+    restartBtn.addEventListener('click', ()=>{ resetState(); startQuiz() })
+    shuffleBtn.addEventListener('click', ()=>{ shuffle(state.questions); renderQuestion() })
+
+    function showResults(){
+      questionText.textContent = 'Results'
+      choicesEl.innerHTML = ''
+      summaryEl.innerHTML = `Final score: <strong>${state.score} / ${state.questions.length}</strong>`
+    }
+
+    function renderIntro(){ qIndex.textContent = '—'; categoryEl.textContent=''; difficultyEl.textContent=''; scoreEl.textContent = `0 / 0`; summaryEl.textContent='No quiz running.' }
+
+    function resetState(){ stopTimer(); state.questions = []; state.current = 0; state.score = 0; state.totalAsked = 0; state.locked=false }
+
+    async function startQuiz(){
+      const num = parseInt(numQuestionsInput.value)||10
+      const src = sourceSelect.value
+      state.timePerQ = parseInt(timePerQInput.value) || 20
+      state.score = 0
+      state.totalAsked = 0
+      state.current = 0
+      updateScore()
+      summaryEl.textContent = 'Loading questions...'
+      if(src === 'opentdb'){
+        state.questions = await fetchOpenTDB(num)
+      }else{
+        // replicate local sample to reach desired amount
+        const arr = []
+        while(arr.length < num) arr.push(...localSample.slice())
+        state.questions = arr.slice(0,num)
+        shuffle(state.questions)
+      }
+      updateScore()
+      renderQuestion()
+    }
+
+    startBtn.addEventListener('click', startQuiz)
+
+    // timers
+    function startTimer(){ stopTimer(); state.timeRemaining = state.timePerQ; timeLeftEl.textContent = `${state.timeRemaining}s`; timerBar.style.width = '100%';
+      const tick = ()=>{
+        state.timeRemaining--;
+        const pct = Math.max(0, state.timeRemaining / state.timePerQ * 100)
+        timerBar.style.width = pct + '%'
+        timeLeftEl.textContent = `${state.timeRemaining}s`
+        if(state.timeRemaining <= 0){
+          stopTimer()
+          autoMarkIncorrect()
+        }
+      }
+      // update every second, but animate bar smoothly using CSS transitions
+      timerBar.style.transition = `width 1s linear`
+      state.timer = setInterval(tick, 1000)
+    }
+    function stopTimer(){ if(state.timer) clearInterval(state.timer); state.timer = null }
+
+    function autoMarkIncorrect(){
+      if(state.locked) return
+      const all = choicesEl.querySelectorAll('.choice')
+      all.forEach(b=>{ b.classList.add('disabled'); b.disabled=true; if(b.innerText === state.questions[state.current].correct) b.classList.add('correct') })
+      state.locked = true
+      state.totalAsked++
+      updateSummary()
+    }
+
+    // small accessibility: keyboard navigation for choices (+ Enter to select)
+    choicesEl.addEventListener('keydown', (e)=>{
+      const active = document.activeElement
+      if(e.key === 'Enter' && active && active.classList.contains('choice')){
+        active.click()
+      }
+    })
+
+    // initial
+    renderIntro()
+
+    // Expose small API for embedding / testing
+    window.quizApp = {
+      startQuiz, resetState, state
+    }
+  </script>
+</body>
+</html>
